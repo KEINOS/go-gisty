@@ -80,7 +80,7 @@ require (
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
-	github.com/srwiley/oksvg v0.0.0-20261205032132-34f653cf59c4 // indirect
+	github.com/srwiley/oksvg v0.0.0-20261206015105-b66d710fef9d // indirect
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect
 	github.com/thlib/go-timezone-local v0.1.0 // indirect
