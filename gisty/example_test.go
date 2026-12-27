@@ -1,6 +1,7 @@
 package gisty_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
@@ -19,10 +20,13 @@ func ExampleGisty_Comments() {
 	// Instantiate a new Gisty object.
 	obj := gisty.NewGisty()
 
-	// Get the comments in the gist.
-	const gistID = "42f5f23053ab59ca480f480b8d01e1fd"
+	// Keep this example offline. Omit this override to query GitHub.
+	obj.AltFunctions.Comments = func(*api.ApiOptions) error {
+		return json.NewEncoder(obj.Stdout).Encode([]gisty.Comment{gisty.DummyComment})
+	}
 
-	comments, err := obj.Comments(gistID)
+	// Get the comments in the gist.
+	comments, err := obj.Comments(gisty.DummyID)
 	if err != nil {
 		log.Fatal(err)
 	}
