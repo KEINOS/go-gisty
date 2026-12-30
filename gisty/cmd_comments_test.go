@@ -53,6 +53,22 @@ func TestGisty_comments_golden(t *testing.T) {
 		"returned slice of comment objects should not be nil")
 }
 
+func TestGisty_Comments_example_id(t *testing.T) {
+	t.Parallel()
+
+	obj := NewGisty()
+	want := []Comment{DummyComment}
+	want[0].BodyText = "updated comment"
+	obj.AltFunctions.Comments = func(*api.ApiOptions) error {
+		return json.NewEncoder(obj.Stdout).Encode(want)
+	}
+
+	got, err := obj.Comments(DummyID)
+
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+}
+
 func TestGisty_comments_execute_error(t *testing.T) {
 	t.Parallel()
 

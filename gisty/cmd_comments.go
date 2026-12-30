@@ -72,12 +72,6 @@ type Comment struct {
 
 // Comments returns the comments in the gist.
 func (g *Gisty) Comments(gistID string) ([]Comment, error) {
-	// Return dummy data if the gist ID is the dummy ID to avoid unwanted request
-	// in the example of the test.
-	if gistID == DummyID {
-		return []Comment{DummyComment}, nil
-	}
-
 	return g.comments(gistID, g.AltFunctions.Comments)
 }
 
