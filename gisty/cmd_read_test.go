@@ -1,11 +1,12 @@
 package gisty
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
-	"time"
 
-	"github.com/cli/cli/v2/pkg/cmd/gist/shared"
 	"github.com/cli/cli/v2/pkg/cmd/gist/view"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,48 +17,72 @@ const (
 	readTestGistURL = "https://gist.github.com/" + readTestGistID
 )
 
-//nolint:paralleltest // Do not parallelize due to mocking global function variables.
-func TestGisty_Read_golden(t *testing.T) {
-	oldSharedGetGist := sharedGetGist
+type readTransport func(*http.Request) (*http.Response, error)
 
-	defer func() {
-		sharedGetGist = oldSharedGetGist
-	}()
+func (transport readTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return transport(req)
+}
 
-	// Mock the shared.GetGist(sharedGetGist) function and return a dummy gist.
-	sharedGetGist = func(_ *http.Client, _ string, gistID string) (*shared.Gist, error) {
-		// Dummy files in a gist.
-		files := map[string]*shared.GistFile{
-			"file1.txt": {
-				Filename:  "file1.txt",
-				Type:      "text/plain",
-				Language:  "Text",
-				Content:   "This is the content of the file1.",
-				RawURL:    "",
-				Truncated: false,
-			},
+func newReadFixture(t *testing.T, transport readTransport) *Gisty {
+	t.Helper()
+
+	obj := NewGisty()
+	obj.Factory.HttpClient = func() (*http.Client, error) {
+		if transport == nil {
+			t.Error("unexpected HTTP client creation")
+
+			return nil, http.ErrNotSupported
 		}
 
-		// Create a dummy Gist object.
-		gist := &shared.Gist{
-			ID:          gistID,
-			Description: "this is a dummy gist",
-			Files:       files,
-			UpdatedAt:   time.Now(),
-			Public:      true,
-			HTMLURL:     "https://gist.github.com/" + gistID,
-			Owner:       nil,
-		}
+		client := new(http.Client)
+		client.Transport = transport
 
-		return gist, nil
+		return client, nil
 	}
 
-	// Instantiate Gisty object and execute the Read method.
-	obj := NewGisty()
+	return obj
+}
+
+func gistResponse(data any) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	rec.Header().Set("Content-Type", "application/json")
+
+	err := json.NewEncoder(rec).Encode(data)
+	if err != nil {
+		return nil, WrapIfErr(err, "encode gist fixture")
+	}
+
+	return rec.Result(), nil
+}
+
+func TestGisty_Read_golden(t *testing.T) {
+	t.Parallel()
+
+	obj := newReadFixture(t, func(req *http.Request) (*http.Response, error) {
+		assert.Equal(t, http.MethodGet, req.Method)
+		assert.True(t, strings.HasSuffix(req.URL.Path, "/gists/"+readTestGistID), req.URL.Path)
+
+		return gistResponse(map[string]any{
+			"id":          readTestGistID,
+			"description": "this is a dummy gist",
+			"public":      true,
+			"html_url":    readTestGistURL,
+			"files": map[string]any{
+				"file1.txt": map[string]string{
+					"filename": "file1.txt",
+					"language": "Text",
+					"type":     "text/plain",
+					"content":  "This is the content of the file1.",
+				},
+			},
+		})
+	})
+
 	gist, err := obj.Read(readTestGistURL)
 
 	require.NoError(t, err)
-	assert.Len(t, gist.Files, 1)
+	require.Len(t, gist.Files, 1)
+	require.NotNil(t, gist.Files["file1.txt"])
 	assert.Equal(t, readTestGistID, gist.ID)
 	assert.Equal(t, "this is a dummy gist", gist.Description)
 	assert.Equal(t, readTestGistURL, gist.HTMLURL)
@@ -83,20 +108,10 @@ func TestGisty_Read_on_error(t *testing.T) {
 	require.Contains(t, err.Error(), "forced error")
 }
 
-//nolint:paralleltest // Do not parallelize due to mocking global function variables.
 func TestGisty_Read_invalid_url(t *testing.T) {
-	oldSharedGetGist := sharedGetGist
+	t.Parallel()
 
-	defer func() {
-		sharedGetGist = oldSharedGetGist
-	}()
-
-	// Mock the shared.GetGist(sharedGetGist) function and return a dummy gist.
-	sharedGetGist = func(_ *http.Client, _ string, _ string) (*shared.Gist, error) {
-		return new(shared.Gist), nil
-	}
-
-	obj := NewGisty()
+	obj := newReadFixture(t, nil)
 
 	// URL with control characters.
 	gist, err := obj.Read(readTestGistURL + "\n")
@@ -108,20 +123,10 @@ func TestGisty_Read_invalid_url(t *testing.T) {
 	require.Contains(t, err.Error(), "failed to parse gist ID from URL")
 }
 
-//nolint:paralleltest // Do not parallelize due to mocking global function variables.
 func TestGisty_Read_empty_gist(t *testing.T) {
-	oldSharedGetGist := sharedGetGist
+	t.Parallel()
 
-	defer func() {
-		sharedGetGist = oldSharedGetGist
-	}()
-
-	// Mock the shared.GetGist(sharedGetGist) function and return a dummy gist.
-	sharedGetGist = func(_ *http.Client, _ string, _ string) (*shared.Gist, error) {
-		return new(shared.Gist), nil
-	}
-
-	obj := NewGisty()
+	obj := newReadFixture(t, nil)
 
 	// Empty gist URL
 	gist, err := obj.Read("")
@@ -155,47 +160,12 @@ func Test_readRun_fail_create_http_client(t *testing.T) {
 	require.Contains(t, err.Error(), "forced error")
 }
 
-//nolint:paralleltest // Do not parallelize due to mocking global function variables.
-func Test_readRun_fail_create_config(t *testing.T) {
-	oldSharedGetGist := sharedGetGist
-	oldForceFailReadConf := forceFailReadConf
-
-	defer func() {
-		sharedGetGist = oldSharedGetGist
-		forceFailReadConf = oldForceFailReadConf
-	}()
-
-	// Mock the shared.GetGist(sharedGetGist) function and return a dummy gist.
-	sharedGetGist = func(_ *http.Client, _ string, _ string) (*shared.Gist, error) {
-		return new(shared.Gist), nil
-	}
-
-	forceFailReadConf = true
-
-	obj := NewGisty()
-
-	gist, err := obj.Read(readTestGistID)
-
-	require.Error(t, err)
-	require.Nil(t, gist, "returned gist object should be nil on error")
-	require.Contains(t, err.Error(), "failed to read option config")
-	require.Contains(t, err.Error(), "forced error")
-}
-
-//nolint:paralleltest // Do not parallelize due to mocking global function variables.
 func Test_readRun_fail_get_gist(t *testing.T) {
-	oldSharedGetGist := sharedGetGist
+	t.Parallel()
 
-	defer func() {
-		sharedGetGist = oldSharedGetGist
-	}()
-
-	// Mock the shared.GetGist(sharedGetGist) function and return a dummy gist.
-	sharedGetGist = func(_ *http.Client, _ string, _ string) (*shared.Gist, error) {
+	obj := newReadFixture(t, func(*http.Request) (*http.Response, error) {
 		return nil, NewErr("forced error")
-	}
-
-	obj := NewGisty()
+	})
 
 	gist, err := obj.Read(readTestGistID)
 
@@ -205,8 +175,9 @@ func Test_readRun_fail_get_gist(t *testing.T) {
 	require.Contains(t, err.Error(), "forced error")
 }
 
-//nolint:paralleltest,tparallel // Isolate parallel workers from tests that replace package globals.
 func TestGisty_Read_invalid_url_concurrent(t *testing.T) {
+	t.Parallel()
+
 	const (
 		workers = 4
 		reads   = 10
@@ -217,18 +188,44 @@ func TestGisty_Read_invalid_url_concurrent(t *testing.T) {
 			t.Parallel()
 
 			for range reads {
-				obj := NewGisty()
-				obj.Factory.HttpClient = func() (*http.Client, error) {
-					t.Error("invalid URL reached HTTP client creation")
-
-					return nil, http.ErrNotSupported
-				}
+				obj := newReadFixture(t, nil)
 
 				gist, err := obj.Read(readTestGistURL + "\n")
 
 				require.ErrorContains(t, err, "failed to parse gist ID from URL")
 				require.Nil(t, gist)
 			}
+		})
+	}
+}
+
+func TestGisty_Read_independent_clients(t *testing.T) {
+	t.Parallel()
+
+	const failure = "failure"
+
+	for _, description := range []string{"first", "second", failure} {
+		t.Run(description, func(t *testing.T) {
+			t.Parallel()
+
+			obj := newReadFixture(t, func(*http.Request) (*http.Response, error) {
+				if description == failure {
+					return nil, NewErr("client failure")
+				}
+
+				return gistResponse(map[string]string{"description": description})
+			})
+
+			gist, err := obj.Read(readTestGistID)
+			if description == failure {
+				require.ErrorContains(t, err, "client failure")
+				require.Nil(t, gist)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, description, gist.Description)
 		})
 	}
 }

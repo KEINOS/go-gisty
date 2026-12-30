@@ -45,13 +45,6 @@ func (g *Gisty) read(gist string, altF func(*view.ViewOptions) error) (*shared.G
 	return resultGist, nil
 }
 
-// sharedGetGist is a copy of shared.GetGist to ease testing.
-var sharedGetGist = shared.GetGist
-
-// forceFailReadConf is a dependency-injection to force the failure of reading
-// the configuration.
-var forceFailReadConf = false
-
 func readRun(opts *view.ViewOptions) (*shared.Gist, error) {
 	gistID := opts.Selector
 
@@ -73,13 +66,9 @@ func readRun(opts *view.ViewOptions) (*shared.Gist, error) {
 		return nil, WrapIfErr(err, "failed to create http client")
 	}
 
-	if forceFailReadConf {
-		return nil, WrapIfErr(NewErr("forced error"), "failed to read option config")
-	}
-
 	hostname, _ := ghauth.DefaultHost()
 
-	gist, err := sharedGetGist(client, hostname, gistID)
+	gist, err := shared.GetGist(client, hostname, gistID)
 	if err != nil {
 		return nil, WrapIfErr(err, "failed to get gist")
 	}
