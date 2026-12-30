@@ -57,7 +57,8 @@ func TestGisty_Comments_example_id(t *testing.T) {
 	t.Parallel()
 
 	obj := NewGisty()
-	want := []Comment{{BodyText: "updated comment"}}
+	want := []Comment{DummyComment}
+	want[0].BodyText = "updated comment"
 	obj.AltFunctions.Comments = func(*api.ApiOptions) error {
 		return json.NewEncoder(obj.Stdout).Encode(want)
 	}
