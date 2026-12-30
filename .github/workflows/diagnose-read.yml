@@ -1,0 +1,47 @@
+# Temporary investigation for #533. Remove before merging.
+name: Diagnose invalid reads
+
+on:
+  push:
+    branches: [diagnose/533-read-race]
+
+permissions:
+  contents: read
+
+jobs:
+  race:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        id: setup
+        with:
+          go-version: '1.27.5'
+      - name: Repeat original test
+        run: go test -race -v -count=100 -run '^TestGisty_Read_invalid_url$' ./gisty 2>&1 | tee original.log
+      - name: Repeat concurrent test
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: go test -race -v -count=100 -run '^TestGisty_Read_invalid_url_concurrent$' ./gisty 2>&1 | tee concurrent.log
+      - name: Repeat full suite
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: go test -race -v -timeout=25m -count=30 ./... 2>&1 | tee suite.log
+      - name: Preserve failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: race-logs-${{ matrix.os }}
+          path: |
+            original.log
+            concurrent.log
+            suite.log
+          retention-days: 14

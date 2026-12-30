@@ -204,3 +204,31 @@ func Test_readRun_fail_get_gist(t *testing.T) {
 	require.Contains(t, err.Error(), "failed to get gist")
 	require.Contains(t, err.Error(), "forced error")
 }
+
+//nolint:paralleltest,tparallel // Isolate parallel workers from tests that replace package globals.
+func TestGisty_Read_invalid_url_concurrent(t *testing.T) {
+	const (
+		workers = 4
+		reads   = 10
+	)
+
+	for range workers {
+		t.Run("worker", func(t *testing.T) {
+			t.Parallel()
+
+			for range reads {
+				obj := NewGisty()
+				obj.Factory.HttpClient = func() (*http.Client, error) {
+					t.Error("invalid URL reached HTTP client creation")
+
+					return nil, http.ErrNotSupported
+				}
+
+				gist, err := obj.Read(readTestGistURL + "\n")
+
+				require.ErrorContains(t, err, "failed to parse gist ID from URL")
+				require.Nil(t, gist)
+			}
+		})
+	}
+}
